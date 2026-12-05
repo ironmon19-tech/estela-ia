@@ -4,11 +4,12 @@ import uuid
 import os
 import requests
 from datetime import datetime
+from google import genai
+from google.genai import types
 
 st.set_page_config(page_title="STELLA // NEXUS", page_icon="◆", layout="wide")
 
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 DB = "stella.db"
 
 THEMES = {
@@ -17,6 +18,15 @@ THEMES = {
     "Magenta": ("#ff72ca", "#170711", "#3a1730"),
     "Verde": ("#86ff9d", "#07180b", "#19351f"),
 }
+
+
+def gemini_api_key():
+    """Read the API key from Streamlit Secrets or the environment; never display it."""
+    try:
+        key = st.secrets.get("GEMINI_API_KEY")
+    except Exception:
+        key = None
+    return key or os.getenv("GEMINI_API_KEY")
 
 
 def db():
@@ -103,7 +113,9 @@ if "conversation_id" not in st.session_state:
 conversation_id = st.session_state.conversation_id
 
 st.markdown("## ◆ STELLA // TERMINAL")
-st.caption("MEMORIA PERSISTENTE · OLLAMA LOCAL · SIN NUBE EXTERNA")
+st.caption("MEMORIA PERSISTENTE · GEMINI FLASH")
+if not gemini_api_key():
+    st.warning("Falta configurar GEMINI_API_KEY en Streamlit Cloud → Settings → Secrets. Guarda la clave allí y reinicia la app.")
 
 con = db()
 rows = con.execute("SELECT role, content FROM messages WHERE conversation_id=? ORDER BY id", (conversation_id,)).fetchall()
@@ -114,15 +126,29 @@ for role, content in rows:
         st.markdown(content)
 
 
-def ollama_reply(history):
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [{"role": "system", "content": "Eres Stella, una asistente personal clara, discreta y educada. Responde en español."}] + history,
-        "stream": False,
-    }
-    response = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=120)
-    response.raise_for_status()
-    return response.json()["message"]["content"]
+def gemini_reply(history):
+    key = gemini_api_key()
+    if not key:
+        raise ValueError("missing_api_key")
+
+    client = genai.Client(api_key=key)
+    contents = [
+        {
+            "role": "user" if role == "user" else "model",
+            "parts": [{"text": content}],
+        }
+        for role, content in history
+    ]
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction="Eres Stella, una asistente personal clara, discreta y educada. Responde en español."
+        ),
+    )
+    if not response.text:
+        raise RuntimeError("Gemini devolvió una respuesta vacía.")
+    return response.text
 
 
 prompt = st.chat_input("Transmite una instrucción...")
@@ -139,13 +165,18 @@ if prompt:
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    history = [{"role": r, "content": c} for r, c in rows] + [{"role": "user", "content": prompt}]
+    history = rows + [("user", prompt)]
 
     with st.chat_message("assistant"):
         try:
-            reply = ollama_reply(history)
-        except requests.exceptions.RequestException:
-            reply = "⚠ OLLAMA NO RESPONDE. Inicia Ollama y el modelo configurado, por ejemplo: `ollama run llama3.2`."
+            reply = gemini_reply(history)
+        except ValueError as exc:
+            if str(exc) == "missing_api_key":
+                reply = "⚠ Falta la clave de Gemini. Añade GEMINI_API_KEY en Streamlit Cloud → Settings → Secrets y reinicia la app."
+            else:
+                reply = "⚠ No se pudo iniciar la conexión con Gemini."
+        except Exception:
+            reply = "⚠ No se pudo conectar con Gemini. Comprueba que la clave sea válida y que tengas cuota disponible."
         st.markdown(reply)
 
     con = db()
