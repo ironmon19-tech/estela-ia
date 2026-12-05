@@ -2,13 +2,11 @@ import streamlit as st
 import sqlite3
 import uuid
 import os
-import json
 import requests
 from datetime import datetime
 
 st.set_page_config(page_title="STELLA // NEXUS", page_icon="◆", layout="wide")
 
-PASSWORD = "jojo3389"
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 DB = "stella.db"
@@ -73,20 +71,6 @@ with st.sidebar:
     st.divider()
     theme_name = st.selectbox("ESQUEMA", list(THEMES), key="theme_name")
 
-if "authenticated" not in st.session_state:
-    st.session_state.authenticated = False
-
-if not st.session_state.authenticated:
-    st.markdown("<div class='boot'>STELLA // NEXUS<br><span>IDENTIFICACIÓN REQUERIDA</span></div>", unsafe_allow_html=True)
-    code = st.text_input("Código de acceso", type="password")
-    if st.button("INICIAR SESIÓN"):
-        if code == PASSWORD:
-            st.session_state.authenticated = True
-            st.rerun()
-        else:
-            st.error("ACCESO DENEGADO")
-    st.stop()
-
 accent, background, panel = THEMES[st.session_state.get("theme_name", "Neon cyan")]
 
 st.markdown(f"""
@@ -99,8 +83,6 @@ html, body, [class*="css"] {{ font-family: 'Share Tech Mono', monospace; }}
 [data-testid="stTextInput"] input, [data-testid="stChatInput"] textarea {{ border: 1px solid {accent}88 !important; }}
 button {{ border: 1px solid {accent}66 !important; color: {accent} !important; }}
 h1, h2, h3, p, span, label {{ color: {accent}; }}
-.boot {{ text-align: center; margin: 28vh auto 24px; font-size: 28px; letter-spacing: 6px; }}
-.boot span {{ font-size: 12px; opacity: .7; }}
 </style>
 """, unsafe_allow_html=True)
 
